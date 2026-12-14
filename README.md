@@ -1,5 +1,23 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
 
+## /reminder (Slack)
+
+Type `/reminder` in Slack and a form opens with three fields: **Channel**, **Message**, and an optional **Calendar event link**. Press Send and the Enactus Agent posts your message in that channel. Only the people listed in `REMINDER_USER_IDS` can use it.
+
+If you paste an event link from the Enactus team calendar, the agent also keeps an eye on that event. Once a day (around 9am Vancouver time) it checks the event. If the time, title or place changed, it DMs whoever added the event the old and new values. If the event is deleted or cancelled, it DMs them once and stops watching it. If the bot isn't in the channel you picked, it DMs you instead of posting.
+
+### One-time setup
+
+1. In Vercel, add two environment variables, then redeploy:
+   - `SLACK_SIGNING_SECRET`: from the Slack app's **Basic Information** page, under **Signing Secret**. Without it, Slack requests are refused.
+   - `REMINDER_USER_IDS`: the Slack member IDs of everyone allowed to use `/reminder`, separated by commas, e.g. `U0B5CMFR6MA,U0123ABCD` (in Slack, open someone's profile, click the three dots, then **Copy member ID**). Without it, nobody can use `/reminder`.
+2. In the Enactus Agent Slack app (api.slack.com/apps):
+   - **Slash Commands** → **Create New Command**: command `/reminder`, request URL `https://enactus-agent.vercel.app/api/slack/reminder`.
+   - **Interactivity & Shortcuts** → turn it on, request URL `https://enactus-agent.vercel.app/api/slack/interactivity`.
+   - **OAuth & Permissions** → check the bot has these scopes: `chat:write`, `commands`, `im:write`, `channels:read`.
+   - If you added any scope, click **Reinstall to Workspace**.
+3. Invite the bot to any channel you want reminders in: `/invite @Enactus Agent`.
+
 ## Getting Started
 
 First, run the development server:

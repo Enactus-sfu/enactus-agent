@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server'
+import { NextResponse, after } from 'next/server'
 import { google } from 'googleapis'
 import { alertBotLog } from '@/lib/botlog'
 import { BIRTHDAY_SPREADSHEET_ID, BIRTHDAY_SHEET_GID, BIRTHDAY_SHEET_TITLE, BIRTHDAY_SLACK_IDS } from '@/lib/destinations'
 import { findCelebrants, birthdayMessage, buildRoster } from '@/lib/birthdays'
+import { runDailyEventCheck } from '@/lib/eventTracking'
 
 // Room to wait out a Slack rate limit on users.list.
 export const maxDuration = 60
@@ -106,6 +107,10 @@ export async function GET(req) {
   if (!dry && !override && now.hour !== HOUR) {
     return NextResponse.json({ skipped: `not ${HOUR}:00 (${TZ}); now ${now.hour}:00` })
   }
+  // The /reminder event check rides this cron (board #3). It runs after the
+  // response, never on test runs, and catches its own errors, so it can't
+  // hold up or break the birthday post. It also gates itself to once a day.
+  if (!dry && !override) after(() => runDailyEventCheck())
   const token = process.env.SLACK_BOT_TOKEN
   if (!token) return NextResponse.json({ error: 'SLACK_BOT_TOKEN is not defined' }, { status: 500 })
 

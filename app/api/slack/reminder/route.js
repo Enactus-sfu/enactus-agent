@@ -1,0 +1,66 @@
+import { NextResponse } from 'next/server'
+import { verifySlackRequest, canUseReminder } from '@/lib/slackAuth'
+import { slackApi } from '@/lib/slack'
+
+// /reminder opens a form (board #1): Channel, Message, optional Calendar event
+// link. The submit is handled by /api/slack/interactivity.
+const REMINDER_CALLBACK_ID = 'reminder'
+
+function reminderModal() {
+  return {
+    type: 'modal',
+    callback_id: REMINDER_CALLBACK_ID,
+    title: { type: 'plain_text', text: 'Reminder' },
+    submit: { type: 'plain_text', text: 'Send' },
+    close: { type: 'plain_text', text: 'Cancel' },
+    blocks: [
+      {
+        type: 'input',
+        block_id: 'channel',
+        label: { type: 'plain_text', text: 'Channel' },
+        element: {
+          type: 'conversations_select',
+          action_id: 'value',
+          default_to_current_conversation: true,
+          filter: { include: ['public', 'private'], exclude_bot_users: true },
+        },
+      },
+      {
+        type: 'input',
+        block_id: 'message',
+        label: { type: 'plain_text', text: 'Message' },
+        element: { type: 'plain_text_input', action_id: 'value', multiline: true },
+      },
+      {
+        type: 'input',
+        block_id: 'link',
+        optional: true,
+        label: { type: 'plain_text', text: 'Calendar event link' },
+        element: { type: 'plain_text_input', action_id: 'value' },
+      },
+    ],
+  }
+}
+
+function ephemeral(text) {
+  return NextResponse.json({ response_type: 'ephemeral', text })
+}
+
+export async function POST(req) {
+  const raw = await req.text()
+  if (!verifySlackRequest(raw, req.headers)) {
+    return NextResponse.json({ error: 'bad signature' }, { status: 401 })
+  }
+
+  const params = new URLSearchParams(raw)
+  if (!canUseReminder(params.get('user_id'))) return ephemeral("You're not on the list of people who can use /reminder. Ask Caleb to add you.")
+
+  // trigger_id expires 3 seconds after the command, so open the form first
+  // and do nothing slow before it.
+  try {
+    await slackApi('views.open', { trigger_id: params.get('trigger_id'), view: reminderModal() })
+  } catch (e) {
+    return ephemeral(`:x: Couldn't open the reminder form: ${e.code || e.message}`)
+  }
+  return new NextResponse(null, { status: 200 })
+}
