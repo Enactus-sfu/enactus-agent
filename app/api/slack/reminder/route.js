@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { verifySlackRequest, isOwner } from '@/lib/slackAuth'
+import { verifySlackRequest, canUseReminder } from '@/lib/slackAuth'
 import { slackApi } from '@/lib/slack'
 
 // /reminder opens a form (board #1): Channel, Message, optional Calendar event
@@ -53,7 +53,7 @@ export async function POST(req) {
   }
 
   const params = new URLSearchParams(raw)
-  if (!isOwner(params.get('user_id'))) return ephemeral('Only Caleb can use /reminder.')
+  if (!canUseReminder(params.get('user_id'))) return ephemeral("You're not on the list of people who can use /reminder. Ask Caleb to add you.")
 
   // trigger_id expires 3 seconds after the command, so open the form first
   // and do nothing slow before it.

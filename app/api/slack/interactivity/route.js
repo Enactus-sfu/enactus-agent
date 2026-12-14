@@ -1,5 +1,5 @@
 import { NextResponse, after } from 'next/server'
-import { verifySlackRequest, isOwner } from '@/lib/slackAuth'
+import { verifySlackRequest, canUseReminder } from '@/lib/slackAuth'
 import { postText, dmUser } from '@/lib/slack'
 import { alertBotLog } from '@/lib/botlog'
 import { eventIdFromLink, trackEvent } from '@/lib/eventTracking'
@@ -24,7 +24,7 @@ async function sendReminder(ownerId, channel, message, eventId) {
 
   if (eventId) {
     try {
-      await dmUser(ownerId, await trackEvent(eventId))
+      await dmUser(ownerId, await trackEvent(eventId, ownerId))
     } catch (e) {
       await dmUser(ownerId, `:x: I couldn't track that event: ${e.message}`).catch(() => {})
       await alertBotLog(`/reminder event tracking failed: ${e.message}`)
@@ -48,8 +48,8 @@ export async function POST(req) {
   if (payload.type !== 'view_submission' || payload.view?.callback_id !== 'reminder') return empty()
 
   const userId = payload.user?.id
-  if (!isOwner(userId)) {
-    return NextResponse.json({ response_action: 'errors', errors: { message: 'Only Caleb can send reminders.' } })
+  if (!canUseReminder(userId)) {
+    return NextResponse.json({ response_action: 'errors', errors: { message: "You're not on the list of people who can use /reminder. Ask Caleb to add you." } })
   }
 
   const state = payload.view.state?.values
