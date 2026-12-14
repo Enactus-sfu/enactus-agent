@@ -29,10 +29,24 @@ t('plain name and other sites are refused', () => {
 
 // --- scheduling decisions ---
 const now = Math.floor(Date.UTC(2026, 11, 13, 20) / 1000) // 2026-12-13 12:00 Vancouver
-t('future timed event → booked at its start', () => {
+t('future timed event → booked one day before its start', () => {
   const d = scheduleDecision('2026-12-16T18:00:00-08:00', now)
   assert.equal(d.ok, true)
-  assert.equal(d.postAt, Date.UTC(2026, 11, 17, 2) / 1000)
+  assert.equal(d.early, false)
+  assert.equal(d.postAt, Date.UTC(2026, 11, 16, 2) / 1000)
+})
+t('event less than a day away → posts about a minute from now (early)', () => {
+  const d = scheduleDecision('2026-12-13T17:00:00-08:00', now)
+  assert.equal(d.ok, true)
+  assert.equal(d.early, true)
+  assert.ok(d.postAt > now && d.postAt <= now + 120)
+})
+t('all-day event → reminder at 9:00 Vancouver the day before (winter)', () => {
+  assert.equal(scheduleDecision('2026-12-20', now).postAt, Date.UTC(2026, 11, 19, 17) / 1000)
+})
+t('all-day event right after DST starts → 9:00 PDT the day before', () => {
+  const later = Math.floor(Date.UTC(2027, 2, 1) / 1000)
+  assert.equal(scheduleDecision('2027-03-15', later).postAt, Date.UTC(2027, 2, 14, 16) / 1000)
 })
 t('past start → not booked (past)', () => {
   assert.deepEqual(scheduleDecision('2026-12-13T09:00:00-08:00', now).reason, 'past')

@@ -5,9 +5,9 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 Type `/reminder` in Slack and a form opens with three fields: **Channel**, **Message**, and an optional **Calendar event link**. Only the people listed in `REMINDER_USER_IDS` can use it.
 
 - **No link:** the Enactus Agent posts your message in that channel right away.
-- **With a link:** nothing posts yet. The agent reads the event and books your message to post in that channel when the event starts (9:00am Vancouver time for an all-day event). It DMs you "Booked for <time> in #channel". Slack can only book up to 120 days ahead, so an event further out (or one that already started) isn't booked, and the DM says why.
+- **With a link:** nothing posts yet. The agent reads the event and books your message to post in that channel one day before the event starts (for an all-day event, 9:00am Vancouver time the day before). If the event is less than a day away, it posts in about a minute. It DMs you "Booked for <time> in #channel". Slack can only book up to 120 days ahead, so an event further out (or one that already started) isn't booked, and the DM says why.
 
-Once a day (around 9am Vancouver time) the agent checks each booked event. If the start time moved, it moves your message to the new time and DMs you the old and new values. If the title or place changed, it DMs you that too. If the event is deleted or cancelled, it cancels the booked message and DMs you once. After the event starts, it stops checking.
+Once a day (around 9am Vancouver time) the agent checks each booked event. If the start time moved, it moves your message to one day before the new time (unless it has already posted) and DMs you the old and new values. If the title or place changed, it DMs you that too. If the event is deleted or cancelled, it cancels the booked message and DMs you once. After the event starts, it stops checking.
 
 The event can be on any Google calendar, as long as that calendar is shared with the bot. If the agent can't read it, it DMs you the bot's address: in Google Calendar, open the calendar's settings, share it with that address and pick **See all event details**. If the bot isn't in the channel you picked, it DMs you instead of posting.
 
