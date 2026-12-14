@@ -2,9 +2,14 @@ This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-
 
 ## /reminder (Slack)
 
-Type `/reminder` in Slack and a form opens with three fields: **Channel**, **Message**, and an optional **Calendar event link**. Press Send and the Enactus Agent posts your message in that channel. Only the people listed in `REMINDER_USER_IDS` can use it.
+Type `/reminder` in Slack and a form opens with three fields: **Channel**, **Message**, and an optional **Calendar event link**. Only the people listed in `REMINDER_USER_IDS` can use it.
 
-If you paste an event link from the Enactus team calendar, the agent also keeps an eye on that event. Once a day (around 9am Vancouver time) it checks the event. If the time, title or place changed, it DMs whoever added the event the old and new values. If the event is deleted or cancelled, it DMs them once and stops watching it. If the bot isn't in the channel you picked, it DMs you instead of posting.
+- **No link:** the Enactus Agent posts your message in that channel right away.
+- **With a link:** nothing posts yet. The agent reads the event and books your message to post in that channel when the event starts (9:00am Vancouver time for an all-day event). It DMs you "Booked for <time> in #channel". Slack can only book up to 120 days ahead, so an event further out (or one that already started) isn't booked, and the DM says why.
+
+Once a day (around 9am Vancouver time) the agent checks each booked event. If the start time moved, it moves your message to the new time and DMs you the old and new values. If the title or place changed, it DMs you that too. If the event is deleted or cancelled, it cancels the booked message and DMs you once. After the event starts, it stops checking.
+
+The event can be on any Google calendar, as long as that calendar is shared with the bot. If the agent can't read it, it DMs you the bot's address: in Google Calendar, open the calendar's settings, share it with that address and pick **See all event details**. If the bot isn't in the channel you picked, it DMs you instead of posting.
 
 ### One-time setup
 
