@@ -9,7 +9,7 @@ import { eventIdFromLink, trackEvent } from '@/lib/eventTracking'
 
 const LINK_HINT = "That isn't a Google Calendar event link. Open the event in Google Calendar and copy the link from your browser's address bar."
 
-const value = (state, block) => state?.[block]?.value
+const value = (state, block) => state?.[block]?.value?.value
 const empty = () => new NextResponse(null, { status: 200 })
 
 async function sendReminder(ownerId, channel, message, eventId) {
