@@ -1,10 +1,14 @@
 import { NextResponse } from 'next/server'
 import { verifySlackRequest, canUseReminder } from '@/lib/slackAuth'
 import { slackApi } from '@/lib/slack'
+import { LEAD_OPTIONS, DEFAULT_LEAD_SECONDS } from '@/lib/reminderTime'
 
-// /reminder opens a form (board #1): Channel, Message, optional Calendar event
-// link. The submit is handled by /api/slack/interactivity.
+// /reminder opens a form (board #1, #12): Channel, Message, optional Calendar
+// event link, and how early to send. The submit is handled by
+// /api/slack/interactivity.
 const REMINDER_CALLBACK_ID = 'reminder'
+
+const leadOption = (o) => ({ text: { type: 'plain_text', text: o.label }, value: String(o.value) })
 
 function reminderModal() {
   return {
@@ -37,6 +41,17 @@ function reminderModal() {
         optional: true,
         label: { type: 'plain_text', text: 'Calendar event link' },
         element: { type: 'plain_text_input', action_id: 'value' },
+      },
+      {
+        type: 'input',
+        block_id: 'lead',
+        label: { type: 'plain_text', text: 'When to send' },
+        element: {
+          type: 'static_select',
+          action_id: 'value',
+          options: LEAD_OPTIONS.map(leadOption),
+          initial_option: leadOption(LEAD_OPTIONS.find((o) => o.value === DEFAULT_LEAD_SECONDS)),
+        },
       },
     ],
   }

@@ -3,6 +3,7 @@ import { verifySlackRequest, canUseReminder } from '@/lib/slackAuth'
 import { postText, dmUser } from '@/lib/slack'
 import { alertBotLog } from '@/lib/botlog'
 import { parseEventLink, bookReminder } from '@/lib/eventTracking'
+import { leadSecondsFor } from '@/lib/reminderTime'
 
 // Slack interactivity endpoint (buttons, modal submits). Today it handles one
 // thing: the /reminder form submit (callback_id "reminder").
@@ -12,9 +13,10 @@ const LINK_HINT = "That isn't a Google Calendar event link. Open the event in Go
 const value = (state, block) => state?.[block]?.value?.value
 const empty = () => new NextResponse(null, { status: 200 })
 
-// No link: post right away. With a link: book it at the event start (board #9).
-async function sendReminder(userId, channel, message, event) {
-  if (event) return bookReminder({ userId, channel, message, ...event })
+// No link: post right away. With a link: book it ahead of the event, as early
+// as the form's "When to send" says (board #9, #12).
+async function sendReminder(userId, channel, message, event, leadSeconds) {
+  if (event) return bookReminder({ userId, channel, message, leadSeconds, ...event })
   try {
     await postText(channel, message)
   } catch (e) {
@@ -49,6 +51,7 @@ export async function POST(req) {
   const channel = state?.channel?.value?.selected_conversation
   const message = (value(state, 'message') || '').trim()
   const link = (value(state, 'link') || '').trim()
+  const leadSeconds = leadSecondsFor(state?.lead?.value?.selected_option?.value)
 
   const errors = {}
   if (!channel) errors.channel = 'Pick a channel.'
@@ -59,7 +62,7 @@ export async function POST(req) {
 
   // Close the form now (Slack waits 3 seconds at most), then post or book.
   after(() =>
-    sendReminder(userId, channel, message, event).catch(async (e) => {
+    sendReminder(userId, channel, message, event, leadSeconds).catch(async (e) => {
       await dmUser(userId, `:x: Something went wrong, so your reminder wasn't sent or booked: ${e.message}`).catch(() => {})
       await alertBotLog(`/reminder failed: ${e.message}`)
     })
