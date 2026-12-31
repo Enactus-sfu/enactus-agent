@@ -33,7 +33,8 @@ function reminderModal() {
         type: 'input',
         block_id: 'message',
         label: { type: 'plain_text', text: 'Message' },
-        element: { type: 'plain_text_input', action_id: 'value', multiline: true },
+        // Rich text keeps links and formatting (board #14).
+        element: { type: 'rich_text_input', action_id: 'value' },
       },
       {
         type: 'input',

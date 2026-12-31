@@ -1,7 +1,8 @@
 // Checks the pure /reminder helpers: eid decoding (board #10) and when a
 // reminder gets booked (board #9). Run: node scripts/test-reminder.mjs
 import assert from 'node:assert/strict'
-import { parseEventLink, decodeEid, scheduleDecision, postTimeFor, broadcastTags, leadSecondsFor, LEAD_OPTIONS } from '../lib/reminderTime.js'
+import { parseEventLink, decodeEid, scheduleDecision, postTimeFor, broadcastTags, leadSecondsFor, readReminderForm, LEAD_OPTIONS } from '../lib/reminderTime.js'
+import { isEmptyRichText, mentionTokens, convertMentions, richTextFallback } from '../lib/reminderRichText.js'
 
 const eid = (s) => Buffer.from(s).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
 let n = 0
@@ -106,6 +107,98 @@ t('event past the 120-day limit, but a week early lands inside it → booked', (
 // --- broadcast tags ---
 t('@channel/@here/@everyone become Slack tags; emails and <@U> untouched', () => {
   assert.equal(broadcastTags('@here meeting! cc @Channel, a@everyone.com <@U1>'), '<!here> meeting! cc <!channel>, a@everyone.com <@U1>')
+})
+
+// --- reading the submitted form (board #13) ---
+// The shape Slack sends on Send: view.state.values[block][action_id].
+const form = ({ channel, message = 'Hours are due', link, lead } = {}) => ({
+  channel: { value: { type: 'conversations_select', ...(channel ? { selected_conversation: channel } : {}) } },
+  message: { value: { type: 'plain_text_input', value: message } },
+  link: { value: { type: 'plain_text_input', value: link ?? null } },
+  lead: { value: { type: 'static_select', selected_option: lead == null ? null : { value: String(lead) } } },
+})
+t('the Channel dropdown decides where it posts: picked channel B → B', () => {
+  assert.equal(readReminderForm(form({ channel: 'C_ANNOUNCEMENTS' })).channel, 'C_ANNOUNCEMENTS')
+  assert.equal(readReminderForm(form({ channel: 'C_AGENT_TEST' })).channel, 'C_AGENT_TEST')
+})
+t('nothing else in the form can set the channel; an empty dropdown means no channel', () => {
+  const values = { ...form(), channel_id: 'C_TYPED_HERE', message: { value: { type: 'plain_text_input', value: 'post in <#C_OTHER>' } } }
+  assert.equal(readReminderForm(values).channel, '')
+  assert.equal(readReminderForm(undefined).channel, '')
+})
+t('message, link and "When to send" are read from inside each field (regression 2026-12-13)', () => {
+  const got = readReminderForm(form({ channel: 'C1', message: '  Hi @channel!  ', link: ' https://calendar.google.com/x ', lead: 3600 }))
+  assert.deepEqual(got, { channel: 'C1', message: 'Hi @channel!', link: 'https://calendar.google.com/x', leadSeconds: 3600 })
+  assert.deepEqual(readReminderForm(form({ channel: 'C1' })), { channel: 'C1', message: 'Hours are due', link: '', leadSeconds: 86400 })
+})
+
+// --- the rich text Message box (board #14) ---
+const txt = (text, style) => ({ type: 'text', text, ...(style ? { style } : {}) })
+const sec = (...elements) => ({ type: 'rich_text_section', elements })
+const rich = (...elements) => ({ type: 'rich_text', elements })
+const ids = new Map([['naia', 'U_NAIA'], ['caleb.wu', 'U_CALEB']])
+t('a link keeps its url and its label', () => {
+  const link = { type: 'link', url: 'https://enactus.ca/signup', text: 'Sign up here' }
+  const got = convertMentions(rich(sec(txt('Please '), link, txt(' @channel'))), ids)
+  assert.deepEqual(got.elements[0].elements[1], link)
+})
+t('a typed @channel in text becomes a broadcast; the text around it stays', () => {
+  const got = convertMentions(rich(sec(txt('Hi @channel, meeting at 5. @Here.'))), ids)
+  assert.deepEqual(got.elements[0].elements, [
+    txt('Hi '), { type: 'broadcast', range: 'channel' }, txt(', meeting at 5. '), { type: 'broadcast', range: 'here' }, txt('.'),
+  ])
+})
+t('existing broadcast and user elements stay unchanged', () => {
+  const block = rich(sec({ type: 'broadcast', range: 'here' }, txt(' '), { type: 'user', user_id: 'U_X' }))
+  assert.deepEqual(convertMentions(block, ids), block)
+})
+t('@name with one match becomes a user; no match or ambiguous stays as typed', () => {
+  // The lookup only holds names with exactly one match (board #8), so "caleb" (two Calebs) is missing.
+  const got = convertMentions(rich(sec(txt('@naia and @caleb.wu, cc @caleb @nobody a@naia.com'))), ids)
+  assert.deepEqual(got.elements[0].elements, [
+    { type: 'user', user_id: 'U_NAIA' }, txt(' and '), { type: 'user', user_id: 'U_CALEB' }, txt(', cc @caleb @nobody a@naia.com'),
+  ])
+  assert.deepEqual(mentionTokens(rich(sec(txt('@naia @channel @caleb @naia')))), ['naia', 'caleb'])
+})
+t('code blocks and code text are not converted', () => {
+  const block = rich(
+    { type: 'rich_text_preformatted', elements: [txt('@channel @naia')] },
+    sec(txt('@here @naia', { code: true })),
+  )
+  assert.deepEqual(convertMentions(block, ids), block)
+  assert.deepEqual(mentionTokens(block), [])
+})
+t('text in a list is converted and the list keeps its style', () => {
+  const list = { type: 'rich_text_list', style: 'bullet', indent: 0, elements: [sec(txt('ask @naia')), sec(txt('@everyone'))] }
+  const got = convertMentions(rich(list), ids).elements[0]
+  assert.equal(got.style, 'bullet')
+  assert.deepEqual(got.elements, [sec(txt('ask '), { type: 'user', user_id: 'U_NAIA' }), sec({ type: 'broadcast', range: 'everyone' })])
+})
+t('an empty block and a spaces-only block count as empty', () => {
+  assert.equal(isEmptyRichText(rich()), true)
+  assert.equal(isEmptyRichText(rich(sec(txt('  \n ')))), true)
+  assert.equal(isEmptyRichText(rich(sec({ type: 'emoji', name: 'tada' }))), false)
+})
+t('the fallback text of a link, a mention and a list is readable', () => {
+  const block = rich(
+    sec(txt('Hours due', { bold: true }), txt(' '), { type: 'broadcast', range: 'channel' }, txt(' <3 & '), { type: 'link', url: 'https://x.ca', text: 'the form' }, txt('\n')),
+    { type: 'rich_text_list', style: 'ordered', elements: [sec(txt('ask '), { type: 'user', user_id: 'U1' }), sec({ type: 'emoji', name: 'tada' })] },
+  )
+  assert.equal(richTextFallback(block), 'Hours due <!channel> &lt;3 &amp; <https://x.ca|the form>\n1. ask <@U1>\n2. :tada:')
+})
+t('the form reads rich_text_value (without block_id), and still reads a plain string', () => {
+  const block = { type: 'rich_text', block_id: 'abc', elements: [sec(txt('See '), { type: 'link', url: 'https://x.ca', text: 'this' })] }
+  const values = { ...form({ channel: 'C1' }), message: { value: { type: 'rich_text_input', rich_text_value: block } } }
+  const got = readReminderForm(values)
+  assert.equal(got.message, 'See <https://x.ca|this>')
+  assert.deepEqual(got.richText, { type: 'rich_text', elements: block.elements })
+  assert.equal(block.block_id, 'abc')
+  const plain = readReminderForm(form({ channel: 'C1', message: ' Hi ' }))
+  assert.equal(plain.message, 'Hi')
+  assert.equal(plain.richText, undefined)
+  const blank = { ...form({ channel: 'C1' }), message: { value: { type: 'rich_text_input', rich_text_value: rich(sec(txt('  '))) } } }
+  assert.equal(readReminderForm(blank).message, '')
+  assert.equal(readReminderForm({ ...form({ channel: 'C1' }), message: { value: { type: 'rich_text_input' } } }).message, '')
 })
 
 console.log(`\n${n} passed`)
